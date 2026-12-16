@@ -12,4 +12,6 @@ data class AppEntry(
     val key: String,
     val label: String,
     val packageName: String,
+    /** Bumps when the icons are redrawn, so an unchanged app still triggers a recomposition. */
+    val iconVersion: Int = 0,
 )

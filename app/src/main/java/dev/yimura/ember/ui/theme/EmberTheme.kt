@@ -35,6 +35,8 @@ data class Palette(
     val hairlineStrong = overlay.copy(alpha = 0.10f)
     val accentFill = accent.copy(alpha = 0.14f)
     val accentBorder = accent.copy(alpha = 0.30f)
+    val surface10 = overlay.copy(alpha = 0.10f)
+    val success = Color(0xFF3FB950)
     val text2 = text.copy(alpha = 0.55f)
     val text3 = text.copy(alpha = 0.40f)
     val shadow = Color.Black.copy(alpha = if (isLight) 0.14f else 0.42f)
@@ -44,8 +46,8 @@ data class Palette(
         private val Frost = Color(0xFFE6EDF3)
         private val Ink = Color(0xFF0D1117)
 
-        val Dark = Palette(Ink, Frost, Color.White, Crimson, Color.White, isLight = false)
-        val Light = Palette(Color(0xFFF6F8FA), Ink, Ink, Crimson, Color.White, isLight = true)
+        fun dark(accent: Color = Crimson) = Palette(Ink, Frost, Color.White, accent, Color.White, isLight = false)
+        fun light(accent: Color = Crimson) = Palette(Color(0xFFF6F8FA), Ink, Ink, accent, Color.White, isLight = true)
     }
 }
 
@@ -58,8 +60,15 @@ object Tokens {
     val radiusCard = 14.dp
     val radiusMenu = 13.dp
     val radiusChip = 9.dp
-    const val GLASS_ALPHA_BAR = 0.78f
-    const val GLASS_ALPHA_PANEL = 0.80f
+    val radiusKbd = 6.dp
+    val radiusPip = 7.dp
+    // Over a blurred wallpaper the glass can be thin; Ember.glassAlpha thickens it without blur.
+    const val GLASS_ALPHA_BAR = 0.72f
+    const val GLASS_ALPHA_PANEL = 0.74f
+    const val GLASS_ALPHA_CARD = 0.70f
+
+    // Sheets cover the home screen, so they must hide it rather than show it through.
+    const val GLASS_ALPHA_SHEET = 0.97f
 }
 
 /** Display face for the clock and page titles; mono for everything else. */
@@ -84,15 +93,26 @@ class Typography(palette: Palette) {
     val title = TextStyle(fontFamily = Fonts.Display, fontWeight = FontWeight.Medium, fontSize = 20.sp, color = palette.text)
     val label = TextStyle(fontFamily = Fonts.Mono, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = palette.text)
     val caption = TextStyle(fontFamily = Fonts.Mono, fontWeight = FontWeight.Normal, fontSize = 10.sp, color = palette.text3)
+    val tileLabel = TextStyle(fontFamily = Fonts.Mono, fontWeight = FontWeight.Medium, fontSize = 11.sp, color = palette.text.copy(alpha = 0.85f))
+    val section = TextStyle(fontFamily = Fonts.Mono, fontWeight = FontWeight.Medium, fontSize = 10.sp, color = palette.text3, letterSpacing = 1.2.sp)
+    val value = TextStyle(fontFamily = Fonts.Display, fontWeight = FontWeight.Medium, fontSize = 28.sp, color = palette.text)
     val field = TextStyle(fontFamily = Fonts.Mono, fontWeight = FontWeight.Normal, fontSize = 15.sp, color = palette.text)
 }
 
-private val LocalPalette = staticCompositionLocalOf { Palette.Dark }
-private val LocalTypography = staticCompositionLocalOf { Typography(Palette.Dark) }
+private val LocalPalette = staticCompositionLocalOf { Palette.dark() }
+private val LocalTypography = staticCompositionLocalOf { Typography(Palette.dark()) }
+private val LocalBlurred = staticCompositionLocalOf { true }
 
 object Ember {
     val palette: Palette @Composable @ReadOnlyComposable get() = LocalPalette.current
     val type: Typography @Composable @ReadOnlyComposable get() = LocalTypography.current
+
+    /** A glass fill strength: [base] over a blurred wallpaper, near-opaque without blur. */
+    @Composable
+    @ReadOnlyComposable
+    fun glassAlpha(base: Float): Float = if (LocalBlurred.current) base else maxOf(base, OPAQUE_FLOOR)
+
+    private const val OPAQUE_FLOOR = 0.94f
 }
 
 /**
@@ -100,11 +120,17 @@ object Ember {
  * only a dark ground keeps it readable on any image. Light is available for previews.
  */
 @Composable
-fun EmberTheme(dark: Boolean = true, content: @Composable () -> Unit) {
-    val palette = if (dark) Palette.Dark else Palette.Light
+fun EmberTheme(
+    accent: Color = Palette.dark().accent,
+    blurred: Boolean = true,
+    dark: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val palette = if (dark) Palette.dark(accent) else Palette.light(accent)
     CompositionLocalProvider(
         LocalPalette provides palette,
         LocalTypography provides Typography(palette),
+        LocalBlurred provides blurred,
         content = content,
     )
 }

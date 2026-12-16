@@ -1,35 +1,45 @@
 package dev.yimura.ember.ui.home
 
+import android.appwidget.AppWidgetProviderInfo
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import dev.yimura.ember.apps.AppEntry
@@ -37,139 +47,222 @@ import dev.yimura.ember.apps.Pins
 import dev.yimura.ember.layout.FoldLayout
 import dev.yimura.ember.layout.Hinge
 import dev.yimura.ember.layout.HomeLayout
-import dev.yimura.ember.ui.drawer.AppActions
+import dev.yimura.ember.settings.Columns
+import dev.yimura.ember.system.BatteryState
+import dev.yimura.ember.system.MediaWatcher
+import dev.yimura.ember.system.Toggles
+import dev.yimura.ember.ui.drawer.AppDrawer
+import dev.yimura.ember.ui.drawer.DrawerEnv
+import dev.yimura.ember.ui.drawer.DrawerState
+import dev.yimura.ember.ui.drawer.DrawerSurface
+import dev.yimura.ember.ui.drawer.GridData
 import dev.yimura.ember.ui.drawer.MenuItem
-import dev.yimura.ember.ui.drawer.SearchPanel
+import dev.yimura.ember.ui.drawer.drawerSwipe
+import dev.yimura.ember.ui.drawer.rememberDrawerState
+import dev.yimura.ember.ui.settings.SettingsModel
+import dev.yimura.ember.ui.settings.SettingsScreen
 import dev.yimura.ember.ui.theme.Ember
+import dev.yimura.ember.ui.theme.Motion
 import dev.yimura.ember.ui.theme.Tokens
 import dev.yimura.ember.ui.theme.glass
+import dev.yimura.ember.widgets.WidgetController
+import dev.yimura.ember.widgets.WidgetPicker
 
 /** Everything the home screen reads and every action it can take, so the UI holds no system calls. */
 class HomeModel(
     val apps: List<AppEntry>,
     val pins: List<String>,
+    val recents: List<String>,
+    val badges: Map<String, Int>,
     val icon: (AppEntry) -> ImageBitmap?,
-    val actions: AppActions,
-    val onCopy: (String) -> Unit,
+    val env: DrawerEnv,
+    val toggles: Toggles,
+    val media: MediaWatcher,
+    val battery: State<BatteryState>,
+    val widgets: WidgetController,
+    val widgetProviders: () -> List<AppWidgetProviderInfo>,
+    val addWidget: (AppWidgetProviderInfo) -> Unit,
+    val calendarGranted: Boolean,
+    val requestCalendar: () -> Unit,
+    val settings: SettingsModel,
+    val blurEnabled: Boolean,
+    val onBlur: (Float) -> Unit,
     val onWallpaper: () -> Unit,
-    val onSettings: () -> Unit,
+    val onSystemSettings: () -> Unit,
+    val onShade: () -> Unit,
+    /** Increments each time Home is pressed while Ember is on screen. */
+    val homePresses: Int,
 )
 
-private const val OVERLAY_ALPHA = 0.96f
+private enum class Overlay { None, Settings, WidgetPicker }
 
-private val SwipeUpThreshold = (-40).dp
+private const val BLUR_RADIUS_PX = 70f
+private const val RESIDENT_BLUR = 0.55f
+private const val SWIPE_RANGE = 0.7f
+private const val DRAWER_SCRIM = 0.45f
 
 /** The home screen: picks its arrangement from the window width and the hinge. */
 @Composable
 fun HomeScreen(model: HomeModel, hinge: Hinge?, modifier: Modifier = Modifier) {
+    val drawer = rememberDrawerState()
+    val pager = rememberPagerState { HOME_PAGE_COUNT }
+    var overlay by remember { mutableStateOf(Overlay.None) }
+    val palette = Ember.palette
     BoxWithConstraints(
-        modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)),
+        modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent, Color.Black.copy(alpha = 0.38f))))
+            .drawBehind { drawRect(palette.glassBase.copy(alpha = DRAWER_SCRIM * drawer.progress.value)) }
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)),
     ) {
-        when (val layout = FoldLayout.choose(maxWidth.value, hinge)) {
-            HomeLayout.Compact -> CompactHome(model)
-            is HomeLayout.TwoPane -> TwoPaneHome(model, layout)
-            is HomeLayout.Tabletop -> TabletopHome(model, layout)
+        val layout = FoldLayout.choose(maxWidth.value, hinge)
+        val columns = Columns.resolve(model.settings.settings.columns, panelWidth(layout, maxWidth.value))
+        val data = gridData(model, columns)
+        val range = with(LocalDensity.current) { maxHeight.toPx() * SWIPE_RANGE }
+        BlurEffect(model, layout, drawer, overlay != Overlay.None)
+        ReturnHome(model.homePresses, drawer, pager) { overlay = Overlay.None }
+        BackHandler(enabled = overlay != Overlay.None) { overlay = Overlay.None }
+        BackHandler(enabled = drawer.isOpen) { drawer.close() }
+        HomeSurface(model, Modifier.drawerSwipe(drawer, range, model.onShade)) {
+            val actions = HomeActions(drawer, { overlay = Overlay.Settings }, { overlay = Overlay.WidgetPicker })
+            when (layout) {
+                HomeLayout.Compact -> CompactHome(model, data, pager, drawer, actions)
+                is HomeLayout.TwoPane -> TwoPaneHome(model, data, pager, layout, actions)
+                is HomeLayout.Tabletop -> TabletopHome(model, data, pager, layout, actions)
+            }
+            OverlayHost(model, overlay) { overlay = Overlay.None }
         }
     }
 }
 
+/** Pressing Home on the home screen closes whatever is open and goes back to the first page. */
 @Composable
+private fun ReturnHome(presses: Int, drawer: DrawerState, pager: PagerState, closeOverlay: () -> Unit) {
+    LaunchedEffect(presses) {
+        if (presses == 0) return@LaunchedEffect
+        closeOverlay()
+        drawer.close()
+        pager.animateScrollToPage(0)
+    }
+}
+
+/** What the layouts can ask the screen to do. */
+private class HomeActions(val drawer: DrawerState, val openSettings: () -> Unit, val openPicker: () -> Unit)
+
+/** The width the app grid gets, which decides its column count. */
+private fun panelWidth(layout: HomeLayout, windowDp: Float): Float = when (layout) {
+    HomeLayout.Compact -> windowDp
+    is HomeLayout.TwoPane -> windowDp - layout.splitDp - layout.gapDp
+    is HomeLayout.Tabletop -> windowDp
+}
+
+private fun gridData(model: HomeModel, columns: Int): GridData {
+    val byKey = model.apps.associateBy { it.key }
+    return GridData(
+        apps = model.apps,
+        recents = model.recents.mapNotNull { byKey[it] },
+        pins = model.pins.toSet(),
+        badges = model.badges,
+        icon = model.icon,
+        columns = columns,
+    )
+}
+
 private fun pinnedApps(model: HomeModel): List<AppEntry> {
     val byKey = model.apps.associateBy { it.key }
     return model.pins.take(Pins.DOCK_SIZE).mapNotNull { byKey[it] }
 }
 
-/** The cover screen: clock on top, dock at the bottom, the search panel slides over on demand. */
+/**
+ * Sets how much the window blurs the wallpaper: more as the drawer opens, a steady
+ * amount when a panel is always on screen, and none on the bare home screen.
+ */
 @Composable
-private fun CompactHome(model: HomeModel) {
-    var open by remember { mutableStateOf(false) }
-    var focus by remember { mutableStateOf(false) }
-    BackHandler(enabled = open) { open = false }
-    HomeSurface(model, onSwipeUp = { open = true; focus = false }) {
-        Column(Modifier.fillMaxSize().padding(bottom = 16.dp)) {
-            ClockCard(Modifier.padding(top = 48.dp))
-            Box(Modifier.weight(1f))
-            Dock(pinnedApps(model), model.icon, model.actions, { open = true; focus = true }, Modifier.align(Alignment.CenterHorizontally))
+private fun BlurEffect(model: HomeModel, layout: HomeLayout, drawer: DrawerState, overlayOpen: Boolean) {
+    val resident = layout != HomeLayout.Compact
+    val target = when {
+        !model.blurEnabled -> 0f
+        overlayOpen -> 1f
+        resident -> RESIDENT_BLUR
+        else -> drawer.progress.value
+    }
+    val level by animateFloatAsState(target, Motion.settle(), label = "blur")
+    SideEffect { model.onBlur(level * BLUR_RADIUS_PX) }
+}
+
+@Composable
+private fun CompactHome(model: HomeModel, data: GridData, pager: PagerState, drawer: DrawerState, actions: HomeActions) {
+    val fade = Modifier.graphicsLayer { alpha = 1f - drawer.progress.value }
+    Column(Modifier.fillMaxSize()) {
+        Island(pager.currentPage, HOME_PAGE_COUNT, model.battery, actions.openSettings, Modifier.align(Alignment.CenterHorizontally).then(fade))
+        HomePages(model, pager, actions.openPicker, Modifier.weight(1f).then(fade))
+        Dock(pinnedApps(model), data, model.env.actions, { drawer.open(focus = true) }, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp).then(fade))
+    }
+    DrawerSurface(drawer) {
+        AppDrawer(data, model.env, onClose = { drawer.close() }, focusOnShow = drawer.focusOnShow)
+    }
+}
+
+/** The inner screen: home on one side of the hinge, the app drawer always open on the other. */
+@Composable
+private fun TwoPaneHome(model: HomeModel, data: GridData, pager: PagerState, layout: HomeLayout.TwoPane, actions: HomeActions) {
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.width(layout.splitDp.dp).fillMaxHeight()) {
+            Island(pager.currentPage, HOME_PAGE_COUNT, model.battery, actions.openSettings, Modifier.align(Alignment.CenterHorizontally))
+            HomePages(model, pager, actions.openPicker, Modifier.weight(1f))
+            Dock(pinnedApps(model), data, model.env.actions, null, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp))
         }
-        if (open) {
-            // Over the home content, so nearly opaque: the clock must not show through the rows.
-            PanelCard(model, focus, { open = false }, Modifier.fillMaxSize().padding(12.dp), alpha = OVERLAY_ALPHA)
+        Box(Modifier.width(layout.gapDp.dp))
+        ResidentPanel(model, data, Modifier.weight(1f).fillMaxHeight().padding(12.dp))
+    }
+}
+
+/** Half-open: pages above the hinge, the drawer and dock below it. */
+@Composable
+private fun TabletopHome(model: HomeModel, data: GridData, pager: PagerState, layout: HomeLayout.Tabletop, actions: HomeActions) {
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.height(layout.hingeTopDp.dp)) {
+            Island(pager.currentPage, HOME_PAGE_COUNT, model.battery, actions.openSettings, Modifier.align(Alignment.CenterHorizontally))
+            HomePages(model, pager, actions.openPicker, Modifier.weight(1f))
+        }
+        Column(Modifier.weight(1f).padding(12.dp)) {
+            ResidentPanel(model, data, Modifier.weight(1f))
+            Dock(pinnedApps(model), data, model.env.actions, null, Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp))
         }
     }
 }
 
-/** The inner screen: home on one side of the hinge, the search panel always open on the other. */
 @Composable
-private fun TwoPaneHome(model: HomeModel, layout: HomeLayout.TwoPane) {
-    HomeSurface(model, onSwipeUp = {}) {
-        Row(Modifier.fillMaxSize()) {
-            Column(Modifier.width(layout.splitDp.dp).fillMaxHeight().padding(bottom = 20.dp)) {
-                ClockCard(Modifier.padding(top = 56.dp))
-                Box(Modifier.weight(1f))
-                Dock(pinnedApps(model), model.icon, model.actions, {}, Modifier.align(Alignment.CenterHorizontally))
-            }
-            Box(Modifier.width(layout.gapDp.dp))
-            PanelCard(model, focusOnShow = false, onClose = {}, Modifier.weight(1f).fillMaxHeight().padding(16.dp))
-        }
-    }
-}
-
-/** Half-open: the clock stays above the hinge, the search panel and dock sit below it. */
-@Composable
-private fun TabletopHome(model: HomeModel, layout: HomeLayout.Tabletop) {
-    HomeSurface(model, onSwipeUp = {}) {
-        Box(Modifier.fillMaxSize()) {
-            ClockCard(Modifier.align(Alignment.BottomStart).padding(bottom = 24.dp).height(layout.hingeTopDp.dp))
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxHeight().offset(y = layout.hingeBottomDp.dp).padding(12.dp)) {
-                PanelCard(model, focusOnShow = false, onClose = {}, Modifier.weight(1f))
-                Dock(pinnedApps(model), model.icon, model.actions, {}, Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun PanelCard(
-    model: HomeModel,
-    focusOnShow: Boolean,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-    alpha: Float = Tokens.GLASS_ALPHA_PANEL,
-) {
+private fun ResidentPanel(model: HomeModel, data: GridData, modifier: Modifier) {
     val shape = RoundedCornerShape(Tokens.radiusWindow)
-    Box(modifier.glass(Ember.palette, shape, alpha = alpha, elevation = 24.dp).padding(12.dp)) {
-        SearchPanel(
-            apps = model.apps,
-            pins = model.pins.toSet(),
-            icon = model.icon,
-            actions = model.actions,
-            onCopy = model.onCopy,
-            onClose = onClose,
-            focusOnShow = focusOnShow,
-        )
+    Box(modifier.glass(Ember.palette, shape, Ember.glassAlpha(Tokens.GLASS_ALPHA_PANEL), elevation = 24.dp).padding(14.dp)) {
+        AppDrawer(data, model.env, onClose = {}, focusOnShow = false)
     }
 }
 
-/** The empty wallpaper area: swipe up to open search, long-press for the wallpaper and settings. */
+@Composable
+private fun OverlayHost(model: HomeModel, overlay: Overlay, onClose: () -> Unit) {
+    val sheet = Modifier.fillMaxSize().padding(10.dp)
+    when (overlay) {
+        Overlay.None -> Unit
+        Overlay.Settings -> SettingsScreen(model.settings, onClose, sheet)
+        Overlay.WidgetPicker -> WidgetPicker(model.widgetProviders(), { model.addWidget(it); onClose() }, onClose, sheet)
+    }
+}
+
+/** The empty wallpaper area: long-press for the wallpaper picker, and the drag that opens the drawer. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HomeSurface(model: HomeModel, onSwipeUp: () -> Unit, content: @Composable () -> Unit) {
+private fun HomeSurface(model: HomeModel, modifier: Modifier, content: @Composable () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { SwipeUpThreshold.toPx() }
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                var total = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { total = 0f },
-                    onDragEnd = { if (total < threshold) onSwipeUp() },
-                ) { _, delta -> total += delta }
-            }
+            .then(modifier)
             .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}, onLongClick = { menu = true }),
     ) {
         content()
-        if (menu) HomeMenu(model, onDismiss = { menu = false })
+        if (menu) HomeMenu(model) { menu = false }
     }
 }
 
@@ -177,9 +270,9 @@ private fun HomeSurface(model: HomeModel, onSwipeUp: () -> Unit, content: @Compo
 private fun HomeMenu(model: HomeModel, onDismiss: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.radiusMenu)
     Popup(alignment = Alignment.Center, onDismissRequest = onDismiss) {
-        Column(Modifier.width(220.dp).glass(Ember.palette, shape, alpha = 0.92f, elevation = 24.dp).padding(6.dp)) {
+        Column(Modifier.width(220.dp).glass(Ember.palette, shape, Ember.glassAlpha(0.86f), elevation = 24.dp).padding(6.dp)) {
             MenuItem("Wallpaper") { model.onWallpaper(); onDismiss() }
-            MenuItem("System settings") { model.onSettings(); onDismiss() }
+            MenuItem("System settings") { model.onSystemSettings(); onDismiss() }
         }
     }
 }

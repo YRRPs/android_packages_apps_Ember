@@ -37,7 +37,33 @@ class SearchTest {
     fun `matching ignores case`() = assertEquals(listOf("Camera"), labels("CAM"))
 
     @Test
-    fun `no match gives no rows`() = assertTrue(Search.run("zzz", apps).isEmpty())
+    fun `no match leaves only the web row`() = assertEquals(listOf(SearchResult.Web("zzz")), Search.run("zzz", apps))
+
+    @Test
+    fun `typed text adds matching settings after the apps and the web row last`() {
+        val rows = Search.run("wi", apps)
+        assertTrue(rows.any { it is SearchResult.Setting })
+        assertEquals(SearchResult.Web("wi"), rows.last())
+    }
+
+    @Test
+    fun `an empty query shows no settings and no web row`() {
+        val rows = Search.run("", apps)
+        assertTrue(rows.none { it is SearchResult.Setting || it is SearchResult.Web })
+    }
+
+    @Test
+    fun `the apps chip shows only apps`() {
+        val rows = Search.run("fi", apps, Search.Provider.Apps)
+        assertTrue(rows.all { it is SearchResult.App })
+    }
+
+    @Test
+    fun `the settings chip lists every settings page for an empty query`() {
+        val rows = Search.run("", apps, Search.Provider.Settings)
+        assertEquals(dev.yimura.ember.search.SettingEntries.all.size, rows.size)
+        assertTrue(rows.all { it is SearchResult.Setting })
+    }
 
     @Test
     fun `an expression adds a calculator row above the apps`() {

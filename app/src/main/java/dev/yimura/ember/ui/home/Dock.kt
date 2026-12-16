@@ -1,9 +1,6 @@
 package dev.yimura.ember.ui.home
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,58 +17,71 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.yimura.ember.apps.AppEntry
 import dev.yimura.ember.ui.drawer.AppActions
+import dev.yimura.ember.ui.drawer.AppIcon
 import dev.yimura.ember.ui.drawer.AppMenu
-import dev.yimura.ember.ui.drawer.IconTile
+import dev.yimura.ember.ui.drawer.GridData
 import dev.yimura.ember.ui.theme.Ember
 import dev.yimura.ember.ui.theme.PillShape
 import dev.yimura.ember.ui.theme.Tokens
 import dev.yimura.ember.ui.theme.glass
+import dev.yimura.ember.ui.theme.pressable
+
+private val DockPadding = 12.dp
+private val SlotGap = 12.dp
+private val MaxSlot = 52.dp
 
 /**
- * The floating pill at the bottom: the search button, then the pinned apps.
- * It is the same fully rounded glass island as the desktop bar.
+ * The floating pill at the bottom: the search button, then the pinned apps. It is
+ * the same fully rounded glass island as the desktop bar, and its icons shrink to
+ * fit a narrow pane.
  */
 @Composable
 fun Dock(
     pinned: List<AppEntry>,
-    icon: (AppEntry) -> ImageBitmap?,
+    data: GridData,
     actions: AppActions,
-    onSearch: () -> Unit,
+    onSearch: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    var menuFor by remember { mutableStateOf<AppEntry?>(null) }
     BoxWithConstraints(modifier.padding(horizontal = 8.dp)) {
-        val size = slotSize(maxWidth, slots = pinned.size + 1)
+        val size = slotSize(maxWidth, slots = pinned.size + (if (onSearch != null) 1 else 0))
         Row(
             modifier = Modifier
                 .align(Alignment.Center)
-                .glass(Ember.palette, PillShape, alpha = Tokens.GLASS_ALPHA_BAR)
-                .padding(horizontal = DOCK_PADDING, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(SLOT_GAP),
+                .glass(Ember.palette, PillShape, alpha = Ember.glassAlpha(Tokens.GLASS_ALPHA_BAR))
+                .padding(horizontal = DockPadding, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(SlotGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SearchButton(size, onSearch)
-            pinned.forEach { app ->
-                DockIcon(size, icon(app), onClick = { actions.launch(app) }, onLongClick = { menuFor = app })
-            }
+            if (onSearch != null) SearchButton(size, onSearch)
+            pinned.forEach { app -> DockSlot(app, size, data, actions) }
         }
     }
-    menuFor?.let { AppMenu(it, pinned = true, actions = actions, onDismiss = { menuFor = null }) }
 }
 
-private val DOCK_PADDING = 12.dp
-private val SLOT_GAP = 12.dp
-private val MAX_SLOT = 48.dp
+/** One pinned app; its menu opens beside this icon. */
+@Composable
+private fun DockSlot(app: AppEntry, size: Dp, data: GridData, actions: AppActions) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        AppIcon(
+            icon = data.icon(app),
+            size = size,
+            badge = data.badges[app.packageName] ?: 0,
+            modifier = Modifier.pressable({ actions.launch(app) }, { menu = true }),
+        )
+        if (menu) AppMenu(app, pinned = true, actions = actions, onDismiss = { menu = false })
+    }
+}
 
 /** The icon size that fits [slots] across [available], never above the roomy default. */
 private fun slotSize(available: Dp, slots: Int): Dp {
-    val chrome = DOCK_PADDING * 2 + SLOT_GAP * (slots - 1)
-    return ((available - chrome) / slots).coerceIn(0.dp, MAX_SLOT)
+    val chrome = DockPadding * 2 + SlotGap * (slots - 1)
+    return ((available - chrome) / slots).coerceIn(0.dp, MaxSlot)
 }
 
 @Composable
@@ -82,19 +92,9 @@ private fun SearchButton(size: Dp, onClick: () -> Unit) {
             .size(size)
             .clip(CircleShape)
             .background(palette.accentFill)
-            .clickable(onClick = onClick),
+            .pressable(onClick),
         contentAlignment = Alignment.Center,
     ) {
         BasicText("/", style = Ember.type.title.copy(color = palette.accent))
     }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun DockIcon(size: Dp, icon: ImageBitmap?, onClick: () -> Unit, onLongClick: () -> Unit) {
-    IconTile(
-        size = size,
-        icon = icon,
-        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
-    )
 }

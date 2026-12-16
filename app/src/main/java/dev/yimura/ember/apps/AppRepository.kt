@@ -4,20 +4,24 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
-import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.content.pm.ShortcutInfo
 import android.net.Uri
 import android.os.UserHandle
 import android.os.UserManager
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import dev.yimura.ember.settings.IconStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** A launcher shortcut an app publishes, for the long-press menu. */
+class AppShortcut(val id: String, val label: String, val icon: ImageBitmap?, internal val info: ShortcutInfo)
 
 /**
  * The list of launchable apps across every profile of the current user, kept
@@ -32,6 +36,10 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
 
     private val infoByKey = HashMap<String, LauncherActivityInfo>()
     private val iconByKey = HashMap<String, ImageBitmap>()
+
+    private var style = IconStyle.Tile
+    private var ink = IconInk(tileFill = 0xFF1A2029.toInt(), accent = 0xFFDC143C.toInt())
+    private var iconVersion = 0
 
     private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
     val apps: StateFlow<List<AppEntry>> = _apps
@@ -51,6 +59,16 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
 
     fun stop() = launcherApps.unregisterCallback(callback)
 
+    /** Redraws every icon after the style or the accent changed. */
+    fun restyle(newStyle: IconStyle, newInk: IconInk) {
+        if (newStyle == style && newInk == ink) return
+        style = newStyle
+        ink = newInk
+        synchronized(iconByKey) { iconByKey.clear() }
+        iconVersion++
+        refresh()
+    }
+
     fun icon(entry: AppEntry): ImageBitmap? = synchronized(iconByKey) { iconByKey[entry.key] }
 
     fun launch(entry: AppEntry) {
@@ -68,13 +86,35 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /** The shortcuts an app publishes. Empty when Ember is not the default home app: Android hands them only to it. */
+    suspend fun shortcuts(entry: AppEntry): List<AppShortcut> = withContext(Dispatchers.IO) {
+        val info = infoFor(entry) ?: return@withContext emptyList()
+        if (!launcherApps.hasShortcutHostPermission()) return@withContext emptyList()
+        val query = LauncherApps.ShortcutQuery()
+            .setPackage(entry.packageName)
+            .setQueryFlags(SHORTCUT_FLAGS)
+        val found = runCatching { launcherApps.getShortcuts(query, info.user) }.getOrNull().orEmpty()
+        found.filter { it.isEnabled }.take(MAX_SHORTCUTS).map { toShortcut(it) }
+    }
+
+    fun launchShortcut(shortcut: AppShortcut) {
+        runCatching { launcherApps.startShortcut(shortcut.info, null, null) }
+            .onFailure { Log.w(TAG, "shortcut ${shortcut.id} did not start", it) }
+    }
+
     fun openWallpaperPicker() {
         val chooser = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null)
         context.startActivity(chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    fun openSystemSettings() {
-        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    fun openSystemSettings(action: String = Settings.ACTION_SETTINGS) {
+        context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun toShortcut(info: ShortcutInfo): AppShortcut {
+        val drawable = launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi)
+        val icon = drawable?.let { IconRenderer.render(it, SHORTCUT_ICON_PX, IconStyle.Tile, ink).asImageBitmap() }
+        return AppShortcut(info.id, (info.shortLabel ?: info.longLabel ?: info.id).toString(), icon, info)
     }
 
     private fun infoFor(entry: AppEntry): LauncherActivityInfo? = synchronized(infoByKey) { infoByKey[entry.key] }
@@ -102,7 +142,12 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         synchronized(iconByKey) {
             if (key !in iconByKey) iconByKey[key] = render(info)
         }
-        return AppEntry(key = key, label = info.label.toString(), packageName = info.applicationInfo.packageName)
+        return AppEntry(
+            key = key,
+            label = info.label.toString(),
+            packageName = info.applicationInfo.packageName,
+            iconVersion = iconVersion,
+        )
     }
 
     private fun keyOf(info: LauncherActivityInfo): String {
@@ -110,15 +155,16 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         return "${info.componentName.flattenToShortString()}#$serial"
     }
 
-    private fun render(info: LauncherActivityInfo): ImageBitmap {
-        val drawable = info.getBadgedIcon(0)
-        val bitmap = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
-        drawable.setBounds(0, 0, ICON_PX, ICON_PX)
-        drawable.draw(Canvas(bitmap))
-        return bitmap.asImageBitmap()
-    }
+    private fun render(info: LauncherActivityInfo): ImageBitmap =
+        IconRenderer.render(info.getBadgedIcon(0), ICON_PX, style, ink).asImageBitmap()
 
     private companion object {
-        const val ICON_PX = 144
+        const val TAG = "Ember"
+        const val ICON_PX = 192
+        const val SHORTCUT_ICON_PX = 96
+        const val MAX_SHORTCUTS = 4
+        const val SHORTCUT_FLAGS = LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+            LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+            LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
     }
 }

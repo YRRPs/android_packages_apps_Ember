@@ -11,7 +11,19 @@ android_app_import {
     name: "Ember",
     apk: "prebuilt/Ember.apk",
     certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    required: ["privapp-permissions-ember"],
     dex_preopt: {
         enabled: false,
     },
+}
+
+// Lets the priv-app hold BIND_APPWIDGET; without this entry the system refuses to boot it.
+prebuilt_etc {
+    name: "privapp-permissions-ember",
+    src: "privapp-permissions-ember.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+    filename_from_src: true,
 }

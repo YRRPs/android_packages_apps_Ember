@@ -1,32 +1,66 @@
 package dev.yimura.ember
 
+import android.Manifest
+import android.app.SearchManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import android.content.Intent
 import android.graphics.Color
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.lifecycleScope
 import dev.yimura.ember.apps.AppRepository
+import dev.yimura.ember.apps.IconInk
 import dev.yimura.ember.apps.PinnedStore
+import dev.yimura.ember.apps.RecentsStore
 import dev.yimura.ember.layout.rememberHinge
+import dev.yimura.ember.search.SettingEntry
+import dev.yimura.ember.settings.SettingsStore
+import dev.yimura.ember.system.Agenda
+import dev.yimura.ember.system.NotificationBadges
+import dev.yimura.ember.system.Shade
+import dev.yimura.ember.system.rememberMediaWatcher
+import dev.yimura.ember.system.rememberToggles
+import dev.yimura.ember.system.rememberBattery
 import dev.yimura.ember.ui.drawer.AppActions
+import dev.yimura.ember.ui.drawer.DrawerEnv
 import dev.yimura.ember.ui.home.HomeModel
 import dev.yimura.ember.ui.home.HomeScreen
+import dev.yimura.ember.ui.settings.SettingsModel
 import dev.yimura.ember.ui.theme.EmberTheme
+import dev.yimura.ember.widgets.AddStep
+import dev.yimura.ember.widgets.WidgetController
+import androidx.compose.ui.graphics.Color as ComposeColor
 
 /**
- * The home activity. It owns the app list and the pins, and hands the UI a
+ * The home activity. It owns the stores and system controllers and hands the UI a
  * [HomeModel]; nothing below this class calls the system.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var repository: AppRepository
     private lateinit var pinned: PinnedStore
+    private lateinit var recents: RecentsStore
+    private lateinit var settings: SettingsStore
+    private lateinit var widgets: WidgetController
+
+    private val notificationAccess = mutableStateOf(false)
+    private val calendarGranted = mutableStateOf(false)
+
+    /** Counts presses of the Home button while Ember is already home, so the UI can return to its resting state. */
+    private val homePresses = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,8 +71,32 @@ class MainActivity : ComponentActivity() {
         )
         repository = AppRepository(applicationContext, lifecycleScope)
         pinned = PinnedStore(applicationContext)
+        recents = RecentsStore(applicationContext)
+        settings = SettingsStore(applicationContext)
+        widgets = WidgetController(this)
         repository.start()
-        setContent { EmberTheme { Content() } }
+        setContent { Content() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homePresses.intValue++
+    }
+
+    override fun onStart() {
+        super.onStart()
+        widgets.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        notificationAccess.value = NotificationBadges.isGranted(this)
+        calendarGranted.value = Agenda.isGranted(this)
+    }
+
+    override fun onStop() {
+        widgets.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -46,28 +104,99 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    @androidx.compose.runtime.Composable
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION") // The widget host's configure call only reports through onActivityResult.
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == WidgetController.REQUEST_CONFIGURE) widgets.onConfigured(resultCode == RESULT_OK)
+    }
+
+    @Composable
     private fun Content() {
+        val current by settings.settings.collectAsState()
+        val blurSupported = windowManager.isCrossWindowBlurEnabled
+        EmberTheme(accent = ComposeColor(current.accent), blurred = current.blur && blurSupported) {
+            LaunchedEffect(current.iconStyle, current.accent) { restyleIcons(current) }
+            HomeScreen(buildModel(blurSupported), rememberHinge(this))
+        }
+    }
+
+    private fun restyleIcons(current: dev.yimura.ember.settings.EmberSettings) {
+        val ink = IconInk(tileFill = 0xFF1A2029.toInt(), accent = current.accent.toInt())
+        repository.restyle(current.iconStyle, ink)
+    }
+
+    @Composable
+    private fun buildModel(blurSupported: Boolean): HomeModel {
         val apps by repository.apps.collectAsState()
         val pins by pinned.pins.collectAsState()
+        val recent by recents.recents.collectAsState()
+        val badges by NotificationBadges.counts.collectAsState()
+        val current by settings.settings.collectAsState()
         LaunchedEffect(apps) {
-            if (apps.isNotEmpty()) pinned.prune(apps.mapTo(HashSet()) { it.key })
+            if (apps.isEmpty()) return@LaunchedEffect
+            val installed = apps.mapTo(HashSet()) { it.key }
+            pinned.prune(installed)
+            recents.prune(installed)
         }
-        val model = HomeModel(
+        val bindLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            widgets.onBindResult(it.resultCode == RESULT_OK)
+        }
+        val calendarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { calendarGranted.value = it }
+        return HomeModel(
             apps = apps,
             pins = pins,
+            recents = recent,
+            badges = badges,
             icon = repository::icon,
-            actions = AppActions(
-                launch = repository::launch,
-                togglePin = { pinned.toggle(it.key) },
-                showInfo = repository::showAppInfo,
-                uninstall = repository::uninstall,
+            env = drawerEnv(),
+            toggles = rememberToggles(),
+            media = rememberMediaWatcher(),
+            battery = rememberBattery(),
+            widgets = widgets,
+            widgetProviders = widgets::providers,
+            addWidget = { provider -> addWidget(provider) { bindLauncher.launch(it) } },
+            calendarGranted = calendarGranted.value,
+            requestCalendar = { calendarLauncher.launch(Manifest.permission.READ_CALENDAR) },
+            settings = SettingsModel(
+                settings = current,
+                change = settings::update,
+                notificationAccess = notificationAccess.value,
+                openNotificationAccess = { repository.openSystemSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) },
+                calendarGranted = calendarGranted.value,
+                requestCalendar = { calendarLauncher.launch(Manifest.permission.READ_CALENDAR) },
+                blurSupported = blurSupported,
             ),
-            onCopy = ::copy,
+            blurEnabled = current.blur && blurSupported,
+            onBlur = { window.setBackgroundBlurRadius(it.toInt()) },
             onWallpaper = repository::openWallpaperPicker,
-            onSettings = repository::openSystemSettings,
+            onSystemSettings = { repository.openSystemSettings() },
+            onShade = { Shade.expand(this) },
+            homePresses = homePresses.intValue,
         )
-        HomeScreen(model, rememberHinge(this))
+    }
+
+    private fun drawerEnv() = DrawerEnv(
+        actions = AppActions(
+            launch = { app -> repository.launch(app); recents.record(app.key) },
+            togglePin = { pinned.toggle(it.key) },
+            showInfo = repository::showAppInfo,
+            uninstall = repository::uninstall,
+            shortcuts = repository::shortcuts,
+            launchShortcut = repository::launchShortcut,
+        ),
+        openSetting = { entry: SettingEntry -> repository.openSystemSettings(entry.action) },
+        openWeb = ::searchWeb,
+        copy = ::copy,
+    )
+
+    private fun addWidget(provider: AppWidgetProviderInfo, askToBind: (Intent) -> Unit) {
+        val step = widgets.begin(provider)
+        if (step is AddStep.AskToBind) askToBind(step.intent)
+    }
+
+    private fun searchWeb(query: String) {
+        val intent = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
     }
 
     private fun copy(text: String) {

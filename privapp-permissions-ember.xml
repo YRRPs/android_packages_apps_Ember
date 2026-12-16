@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: Yim's Riced ROM Project
+     SPDX-License-Identifier: Apache-2.0
+
+     Privileged permissions Ember may hold as a /system_ext/priv-app. Android
+     refuses to boot a priv-app that requests a signature|privileged permission
+     missing from this list.
+-->
+<permissions>
+    <privapp-permissions package="dev.yimura.ember">
+        <!-- Binds app widgets on the widgets page without Android's consent dialog. -->
+        <permission name="android.permission.BIND_APPWIDGET" />
+    </privapp-permissions>
+</permissions>

@@ -13,4 +13,12 @@ sealed interface SearchResult {
     data class Calculation(val expression: String, val value: String) : SearchResult {
         override val key: String get() = "calc"
     }
+
+    data class Setting(val entry: SettingEntry) : SearchResult {
+        override val key: String get() = "setting:${entry.action}"
+    }
+
+    data class Web(val query: String) : SearchResult {
+        override val key: String get() = "web"
+    }
 }
