@@ -28,6 +28,7 @@ import dev.yimura.ember.apps.AppEntry
 import dev.yimura.ember.apps.AppRepository
 import dev.yimura.ember.apps.IconInk
 import dev.yimura.ember.apps.PinnedStore
+import dev.yimura.ember.apps.Pins
 import dev.yimura.ember.apps.RecentsStore
 import dev.yimura.ember.layout.rememberHinge
 import dev.yimura.ember.search.SettingEntry
@@ -60,6 +61,7 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 class MainActivity : ComponentActivity() {
     private lateinit var repository: AppRepository
     private lateinit var pinned: PinnedStore
+    private lateinit var favorites: PinnedStore
     private lateinit var recents: RecentsStore
     private lateinit var settings: SettingsStore
     private lateinit var widgets: WidgetController
@@ -79,6 +81,7 @@ class MainActivity : ComponentActivity() {
         )
         repository = AppRepository(applicationContext, lifecycleScope)
         pinned = PinnedStore(applicationContext)
+        favorites = PinnedStore(applicationContext, file = "favorites", limit = Pins.FAVORITES_SIZE)
         recents = RecentsStore(applicationContext)
         settings = SettingsStore(applicationContext)
         widgets = WidgetController(this)
@@ -151,6 +154,7 @@ class MainActivity : ComponentActivity() {
     private fun buildModel(blurSupported: Boolean): HomeModel {
         val apps by repository.apps.collectAsState()
         val pins by pinned.pins.collectAsState()
+        val favoriteKeys by favorites.pins.collectAsState()
         val recent by recents.recents.collectAsState()
         val badges by NotificationBadges.counts.collectAsState()
         val current by settings.settings.collectAsState()
@@ -158,6 +162,7 @@ class MainActivity : ComponentActivity() {
             if (apps.isEmpty()) return@LaunchedEffect
             val installed = apps.mapTo(HashSet()) { it.key }
             pinned.prune(installed)
+            favorites.prune(installed)
             recents.prune(installed)
         }
         val battery = rememberBattery()
@@ -170,6 +175,7 @@ class MainActivity : ComponentActivity() {
         return HomeModel(
             apps = apps,
             pins = pins,
+            favorites = favoriteKeys,
             recents = recent,
             badges = badges,
             icon = repository::icon,
@@ -216,6 +222,7 @@ class MainActivity : ComponentActivity() {
         actions = AppActions(
             launch = { app -> repository.launch(app); recents.record(app.key) },
             togglePin = { pinned.toggle(it.key) },
+            toggleFavorite = { favorites.toggle(it.key) },
             showInfo = repository::showAppInfo,
             uninstall = repository::uninstall,
             shortcuts = repository::shortcuts,

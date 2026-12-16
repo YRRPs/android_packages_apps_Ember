@@ -41,6 +41,7 @@ class GridData(
     val apps: List<AppEntry>,
     val recents: List<AppEntry>,
     val pins: Set<String>,
+    val favorites: Set<String>,
     val badges: Map<String, Int>,
     val icon: (AppEntry) -> ImageBitmap?,
     val columns: Int,
@@ -98,6 +99,7 @@ private fun GridTile(app: AppEntry, data: GridData, actions: AppActions, iconSiz
         icon = data.icon(app),
         badge = data.badges[app.packageName] ?: 0,
         pinned = app.key in data.pins,
+        favorite = app.key in data.favorites,
         actions = actions,
         iconSize = iconSize,
     )

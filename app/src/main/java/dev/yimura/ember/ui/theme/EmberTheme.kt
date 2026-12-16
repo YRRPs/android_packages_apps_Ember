@@ -68,7 +68,7 @@ object Tokens {
     const val GLASS_ALPHA_CARD = 0.70f
 
     // Sheets cover the home screen, so they must hide it rather than show it through.
-    const val GLASS_ALPHA_SHEET = 0.97f
+    const val GLASS_ALPHA_SHEET = 0.995f
 }
 
 /** Display face for the clock and page titles; mono for everything else. */

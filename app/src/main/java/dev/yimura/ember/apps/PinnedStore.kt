@@ -4,14 +4,17 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** The ordered list of app keys the user pinned to the dock and home. */
+/** An ordered list of app keys the user chose: the dock's pins, or the favorites card. */
 object Pins {
     /** The dock holds this many, so a pin beyond it is refused. */
     const val DOCK_SIZE = 5
 
-    fun toggle(pins: List<String>, key: String): List<String> {
+    /** The favorites card holds this many: four rows of five. */
+    const val FAVORITES_SIZE = 20
+
+    fun toggle(pins: List<String>, key: String, limit: Int = DOCK_SIZE): List<String> {
         if (key in pins) return pins - key
-        if (pins.size >= DOCK_SIZE) return pins
+        if (pins.size >= limit) return pins
         return pins + key
     }
 
@@ -19,14 +22,14 @@ object Pins {
     fun prune(pins: List<String>, installed: Set<String>): List<String> = pins.filter { it in installed }
 }
 
-/** Persists [Pins] in the launcher's own preferences. */
-class PinnedStore(context: Context) {
-    private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+/** Persists a [Pins] list in the launcher's own preferences, one file per list. */
+class PinnedStore(context: Context, file: String = "pins", private val limit: Int = Pins.DOCK_SIZE) {
+    private val prefs = context.getSharedPreferences(file, Context.MODE_PRIVATE)
 
     private val _pins = MutableStateFlow(read())
     val pins: StateFlow<List<String>> = _pins
 
-    fun toggle(key: String) = write(Pins.toggle(_pins.value, key))
+    fun toggle(key: String) = write(Pins.toggle(_pins.value, key, limit))
 
     fun prune(installed: Set<String>) {
         val kept = Pins.prune(_pins.value, installed)
@@ -42,7 +45,6 @@ class PinnedStore(context: Context) {
         prefs.getString(KEY, "").orEmpty().split(SEPARATOR).filter { it.isNotEmpty() }
 
     private companion object {
-        const val FILE = "pins"
         const val KEY = "keys"
 
         // Not a character a component name or a profile serial can contain.

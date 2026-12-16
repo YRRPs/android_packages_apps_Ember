@@ -39,6 +39,7 @@ import dev.yimura.ember.ui.theme.pressable
 class AppActions(
     val launch: (AppEntry) -> Unit,
     val togglePin: (AppEntry) -> Unit,
+    val toggleFavorite: (AppEntry) -> Unit,
     val showInfo: (AppEntry) -> Unit,
     val uninstall: (AppEntry) -> Unit,
     val shortcuts: suspend (AppEntry) -> List<AppShortcut>,
@@ -53,7 +54,7 @@ private val MenuWidth = 236.dp
  * room and above it when not.
  */
 @Composable
-fun AppMenu(app: AppEntry, pinned: Boolean, actions: AppActions, onDismiss: () -> Unit) {
+fun AppMenu(app: AppEntry, pinned: Boolean, favorite: Boolean, actions: AppActions, onDismiss: () -> Unit) {
     val palette = Ember.palette
     val shape = RoundedCornerShape(Tokens.radiusMenu)
     val shortcuts by produceState(emptyList<AppShortcut>(), app.key) { value = actions.shortcuts(app) }
@@ -72,6 +73,7 @@ fun AppMenu(app: AppEntry, pinned: Boolean, actions: AppActions, onDismiss: () -
                 ShortcutItem(shortcut) { actions.launchShortcut(shortcut); onDismiss() }
             }
             if (shortcuts.isNotEmpty()) Divider()
+            MenuItem(if (favorite) "Remove from favorites" else "Add to favorites") { actions.toggleFavorite(app); onDismiss() }
             MenuItem(if (pinned) "Unpin from dock" else "Pin to dock") { actions.togglePin(app); onDismiss() }
             MenuItem("App info") { actions.showInfo(app); onDismiss() }
             MenuItem("Uninstall") { actions.uninstall(app); onDismiss() }

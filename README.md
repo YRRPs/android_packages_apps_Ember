@@ -33,7 +33,10 @@ cover size with `wm size`, which is not the real cover display.
 - **Search:** matches apps (exact, prefix, word prefix, substring, scattered letters)
   and Settings pages. `12*4` adds a calculator row, and Enter or a tap copies it.
   A last row searches the web. Arrow keys and Enter work with a keyboard.
-- **App menu:** long-press an app for its own shortcuts, then pin, App info and
+- **Favorites:** up to 20 apps in a grid card at the top of page one. Tap **add** or
+  **edit** to choose them from a sheet of every app, or long-press any app and pick
+  Add to favorites. The dock is separate: five pins.
+- **App menu:** long-press an app for its own shortcuts, then favorites, pin, App info and
   Uninstall, in a menu anchored to the icon.
 - **Notification dots** and the **media card** (both need Notification access).
 - **Swipe down** on the home screen to pull the notification shade.

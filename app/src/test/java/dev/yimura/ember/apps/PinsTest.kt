@@ -24,6 +24,18 @@ class PinsTest {
     }
 
     @Test
+    fun `favorites allow more than the dock holds`() {
+        val six = (1..6).map { "k$it" }
+        assertEquals(six + "k7", Pins.toggle(six, "k7", Pins.FAVORITES_SIZE))
+    }
+
+    @Test
+    fun `favorites stop at their own limit`() {
+        val full = (1..Pins.FAVORITES_SIZE).map { "k$it" }
+        assertEquals(full, Pins.toggle(full, "extra", Pins.FAVORITES_SIZE))
+    }
+
+    @Test
     fun `prune drops uninstalled apps and keeps order`() =
         assertEquals(listOf("a", "c"), Pins.prune(listOf("a", "gone", "c"), setOf("a", "c", "d")))
 }

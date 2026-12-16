@@ -74,7 +74,7 @@ private fun DockSlot(app: AppEntry, size: Dp, data: GridData, actions: AppAction
             badge = data.badges[app.packageName] ?: 0,
             modifier = Modifier.pressable({ actions.launch(app) }, { menu = true }),
         )
-        if (menu) AppMenu(app, pinned = true, actions = actions, onDismiss = { menu = false })
+        if (menu) AppMenu(app, pinned = true, favorite = app.key in data.favorites, actions = actions, onDismiss = { menu = false })
     }
 }
 

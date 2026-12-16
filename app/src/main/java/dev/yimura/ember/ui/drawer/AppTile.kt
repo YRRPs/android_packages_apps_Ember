@@ -62,6 +62,7 @@ fun AppTile(
     icon: ImageBitmap?,
     badge: Int,
     pinned: Boolean,
+    favorite: Boolean,
     actions: AppActions,
     iconSize: Dp,
     modifier: Modifier = Modifier,
@@ -79,6 +80,6 @@ fun AppTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (menu) AppMenu(app, pinned, actions, onDismiss = { menu = false })
+        if (menu) AppMenu(app, pinned, favorite, actions, onDismiss = { menu = false })
     }
 }

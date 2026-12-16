@@ -85,6 +85,6 @@ private fun AppResultRow(app: AppEntry, selected: Boolean, data: GridData, env: 
             icon = data.icon(app),
             badge = data.badges[app.packageName] ?: 0,
         )
-        if (menu) AppMenu(app, app.key in data.pins, env.actions, onDismiss = { menu = false })
+        if (menu) AppMenu(app, app.key in data.pins, app.key in data.favorites, env.actions, onDismiss = { menu = false })
     }
 }

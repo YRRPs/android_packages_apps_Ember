@@ -72,6 +72,7 @@ import dev.yimura.ember.widgets.WidgetPicker
 class HomeModel(
     val apps: List<AppEntry>,
     val pins: List<String>,
+    val favorites: List<String>,
     val recents: List<String>,
     val badges: Map<String, Int>,
     val icon: (AppEntry) -> ImageBitmap?,
@@ -95,7 +96,7 @@ class HomeModel(
     val homePresses: Int,
 )
 
-private enum class Overlay { None, Settings, WidgetPicker }
+private enum class Overlay { None, Settings, WidgetPicker, Favorites }
 
 private const val BLUR_RADIUS_PX = 70f
 private const val RESIDENT_BLUR = 0.55f
@@ -124,7 +125,7 @@ fun HomeScreen(model: HomeModel, hinge: Hinge?, modifier: Modifier = Modifier) {
         ReturnHome(model.homePresses, drawer, pager) { overlay = Overlay.None }
         BackHandler(enabled = overlay != Overlay.None) { overlay = Overlay.None }
         BackHandler(enabled = drawer.isOpen) { drawer.close() }
-        val actions = HomeActions(drawer, { overlay = Overlay.Settings }, { overlay = Overlay.WidgetPicker })
+        val actions = HomeActions(drawer, { overlay = Overlay.Settings }, { overlay = Overlay.WidgetPicker }, { overlay = Overlay.Favorites })
         HomeSurface(model, Modifier.drawerSwipe(drawer, range, model.onShade), actions.openSettings) {
             Column(Modifier.fillMaxSize()) {
                 StatusPill(model.status, model.onShade, actions.openSettings, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
@@ -136,7 +137,7 @@ fun HomeScreen(model: HomeModel, hinge: Hinge?, modifier: Modifier = Modifier) {
                     }
                 }
             }
-            OverlayHost(model, overlay) { overlay = Overlay.None }
+            OverlayHost(model, data, overlay) { overlay = Overlay.None }
         }
     }
 }
@@ -153,7 +154,7 @@ private fun ReturnHome(presses: Int, drawer: DrawerState, pager: PagerState, clo
 }
 
 /** What the layouts can ask the screen to do. */
-private class HomeActions(val drawer: DrawerState, val openSettings: () -> Unit, val openPicker: () -> Unit)
+private class HomeActions(val drawer: DrawerState, val openSettings: () -> Unit, val openPicker: () -> Unit, val openFavorites: () -> Unit)
 
 /** The width the app grid gets, which decides its column count. */
 private fun panelWidth(layout: HomeLayout, windowDp: Float): Float = when (layout) {
@@ -162,12 +163,13 @@ private fun panelWidth(layout: HomeLayout, windowDp: Float): Float = when (layou
     is HomeLayout.Tabletop -> windowDp
 }
 
-private fun gridData(model: HomeModel, columns: Int): GridData {
+internal fun gridData(model: HomeModel, columns: Int): GridData {
     val byKey = model.apps.associateBy { it.key }
     return GridData(
         apps = model.apps,
         recents = model.recents.mapNotNull { byKey[it] },
         pins = model.pins.toSet(),
+        favorites = model.favorites.toSet(),
         badges = model.badges,
         icon = model.icon,
         columns = columns,
@@ -200,7 +202,7 @@ private fun BlurEffect(model: HomeModel, layout: HomeLayout, drawer: DrawerState
 private fun CompactHome(model: HomeModel, data: GridData, pager: PagerState, drawer: DrawerState, actions: HomeActions) {
     val fade = Modifier.graphicsLayer { alpha = 1f - drawer.progress.value }
     Column(Modifier.fillMaxSize()) {
-        HomePages(model, pager, actions.openPicker, Modifier.weight(1f).then(fade))
+        HomePages(model, pager, actions.openPicker, actions.openFavorites, Modifier.weight(1f).then(fade))
         PagePips(pager.currentPage, HOME_PAGE_COUNT, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp).then(fade))
         Dock(pinnedApps(model), data, model.env.actions, { drawer.open(focus = true) }, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp).then(fade))
     }
@@ -214,7 +216,7 @@ private fun CompactHome(model: HomeModel, data: GridData, pager: PagerState, dra
 private fun TwoPaneHome(model: HomeModel, data: GridData, pager: PagerState, layout: HomeLayout.TwoPane, actions: HomeActions) {
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(layout.splitDp.dp).fillMaxHeight()) {
-            HomePages(model, pager, actions.openPicker, Modifier.weight(1f))
+            HomePages(model, pager, actions.openPicker, actions.openFavorites, Modifier.weight(1f))
             PagePips(pager.currentPage, HOME_PAGE_COUNT, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp))
             Dock(pinnedApps(model), data, model.env.actions, null, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp))
         }
@@ -228,7 +230,7 @@ private fun TwoPaneHome(model: HomeModel, data: GridData, pager: PagerState, lay
 private fun TabletopHome(model: HomeModel, data: GridData, pager: PagerState, layout: HomeLayout.Tabletop, actions: HomeActions) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.height(layout.hingeTopDp.dp)) {
-            HomePages(model, pager, actions.openPicker, Modifier.weight(1f))
+            HomePages(model, pager, actions.openPicker, actions.openFavorites, Modifier.weight(1f))
             PagePips(pager.currentPage, HOME_PAGE_COUNT, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp))
         }
         Column(Modifier.weight(1f).padding(12.dp)) {
@@ -247,11 +249,12 @@ private fun ResidentPanel(model: HomeModel, data: GridData, modifier: Modifier) 
 }
 
 @Composable
-private fun OverlayHost(model: HomeModel, overlay: Overlay, onClose: () -> Unit) {
+private fun OverlayHost(model: HomeModel, data: GridData, overlay: Overlay, onClose: () -> Unit) {
     val sheet = Modifier.fillMaxSize().padding(10.dp)
     when (overlay) {
         Overlay.None -> Unit
         Overlay.Settings -> SettingsScreen(model.settings, onClose, sheet)
+        Overlay.Favorites -> FavoritePicker(data, model.env.actions, onClose, sheet)
         Overlay.WidgetPicker -> WidgetPicker(model.widgetProviders(), { model.addWidget(it); onClose() }, onClose, sheet)
     }
 }
