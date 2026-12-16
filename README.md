@@ -24,6 +24,18 @@ accent, and one command-style search panel for apps and quick arithmetic.
 The activity handles configuration changes itself, so folding and unfolding
 does not restart it.
 
+## Screenshots
+
+Captured on the Android 16 7.6" fold-in emulator.
+
+| Inner screen, flat | Inner screen, hinge |
+|---|---|
+| ![Inner screen, flat](docs/screenshots/inner-flat.png) | ![Inner screen with a hinge](docs/screenshots/inner-hinge.png) |
+
+| Cover size | Search | Calculator |
+|---|---|---|
+| ![Cover size home](docs/screenshots/cover.png) | ![Search for "fi"](docs/screenshots/cover-search.png) | ![Calculator row for 12*4](docs/screenshots/cover-calculator.png) |
+
 ## Build
 
 Needs JDK 17+ and the Android SDK (platform 36, build-tools 36.0.0).
