@@ -5,6 +5,9 @@
     <!-- A home screen lists every launchable app; without this Android 11+ hides most of them. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
+    <!-- Wi-Fi and cellular signal bars in the home status pill. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- Uninstall confirmation from the app menu. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 

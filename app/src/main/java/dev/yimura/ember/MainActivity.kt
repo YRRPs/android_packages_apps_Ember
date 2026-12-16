@@ -9,6 +9,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.lifecycleScope
+import dev.yimura.ember.apps.AppEntry
 import dev.yimura.ember.apps.AppRepository
 import dev.yimura.ember.apps.IconInk
 import dev.yimura.ember.apps.PinnedStore
@@ -32,17 +35,22 @@ import dev.yimura.ember.settings.SettingsStore
 import dev.yimura.ember.system.Agenda
 import dev.yimura.ember.system.NotificationBadges
 import dev.yimura.ember.system.Shade
+import dev.yimura.ember.system.Toggle
+import dev.yimura.ember.system.Toggles
 import dev.yimura.ember.system.rememberMediaWatcher
+import dev.yimura.ember.system.rememberSignals
 import dev.yimura.ember.system.rememberToggles
 import dev.yimura.ember.system.rememberBattery
 import dev.yimura.ember.ui.drawer.AppActions
 import dev.yimura.ember.ui.drawer.DrawerEnv
 import dev.yimura.ember.ui.home.HomeModel
 import dev.yimura.ember.ui.home.HomeScreen
+import dev.yimura.ember.ui.home.StatusData
 import dev.yimura.ember.ui.settings.SettingsModel
 import dev.yimura.ember.ui.theme.EmberTheme
 import dev.yimura.ember.widgets.AddStep
 import dev.yimura.ember.widgets.WidgetController
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Color as ComposeColor
 
 /**
@@ -90,8 +98,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideSystemStatusBar()
         notificationAccess.value = NotificationBadges.isGranted(this)
         calendarGranted.value = Agenda.isGranted(this)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemStatusBar()
+    }
+
+    /** Ember draws its own status pill, so the system bar steps aside; a swipe from the top edge still reveals it briefly. */
+    private fun hideSystemStatusBar() {
+        window.insetsController?.apply {
+            systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsets.Type.statusBars())
+        }
     }
 
     override fun onStop() {
@@ -138,6 +160,9 @@ class MainActivity : ComponentActivity() {
             pinned.prune(installed)
             recents.prune(installed)
         }
+        val battery = rememberBattery()
+        val toggles = rememberToggles()
+        val status = StatusData(battery, rememberSignals(), statusMarks(toggles), notificationIcons(badges, apps))
         val bindLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             widgets.onBindResult(it.resultCode == RESULT_OK)
         }
@@ -149,9 +174,10 @@ class MainActivity : ComponentActivity() {
             badges = badges,
             icon = repository::icon,
             env = drawerEnv(),
-            toggles = rememberToggles(),
+            toggles = toggles,
             media = rememberMediaWatcher(),
-            battery = rememberBattery(),
+            battery = battery,
+            status = status,
             widgets = widgets,
             widgetProviders = widgets::providers,
             addWidget = { provider -> addWidget(provider) { bindLauncher.launch(it) } },
@@ -174,6 +200,17 @@ class MainActivity : ComponentActivity() {
             homePresses = homePresses.intValue,
         )
     }
+
+    /** The toggles worth a mark in the status pill while they are on. */
+    @Composable
+    private fun statusMarks(toggles: Toggles): List<String> {
+        val on by toggles.on.collectAsState()
+        return listOf(Toggle.Dnd, Toggle.Airplane, Toggle.Bluetooth).filter { on[it] == true }.map { it.label }
+    }
+
+    /** Icons of the apps that have notifications, in app-list order, for the status pill. */
+    private fun notificationIcons(badges: Map<String, Int>, apps: List<AppEntry>): List<ImageBitmap?> =
+        apps.filter { (badges[it.packageName] ?: 0) > 0 }.distinctBy { it.packageName }.map { repository.icon(it) }
 
     private fun drawerEnv() = DrawerEnv(
         actions = AppActions(

@@ -79,6 +79,7 @@ class HomeModel(
     val toggles: Toggles,
     val media: MediaWatcher,
     val battery: State<BatteryState>,
+    val status: StatusData,
     val widgets: WidgetController,
     val widgetProviders: () -> List<AppWidgetProviderInfo>,
     val addWidget: (AppWidgetProviderInfo) -> Unit,
@@ -123,12 +124,17 @@ fun HomeScreen(model: HomeModel, hinge: Hinge?, modifier: Modifier = Modifier) {
         ReturnHome(model.homePresses, drawer, pager) { overlay = Overlay.None }
         BackHandler(enabled = overlay != Overlay.None) { overlay = Overlay.None }
         BackHandler(enabled = drawer.isOpen) { drawer.close() }
-        HomeSurface(model, Modifier.drawerSwipe(drawer, range, model.onShade)) {
-            val actions = HomeActions(drawer, { overlay = Overlay.Settings }, { overlay = Overlay.WidgetPicker })
-            when (layout) {
-                HomeLayout.Compact -> CompactHome(model, data, pager, drawer, actions)
-                is HomeLayout.TwoPane -> TwoPaneHome(model, data, pager, layout, actions)
-                is HomeLayout.Tabletop -> TabletopHome(model, data, pager, layout, actions)
+        val actions = HomeActions(drawer, { overlay = Overlay.Settings }, { overlay = Overlay.WidgetPicker })
+        HomeSurface(model, Modifier.drawerSwipe(drawer, range, model.onShade), actions.openSettings) {
+            Column(Modifier.fillMaxSize()) {
+                StatusPill(model.status, model.onShade, actions.openSettings, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                Box(Modifier.weight(1f)) {
+                    when (layout) {
+                        HomeLayout.Compact -> CompactHome(model, data, pager, drawer, actions)
+                        is HomeLayout.TwoPane -> TwoPaneHome(model, data, pager, layout, actions)
+                        is HomeLayout.Tabletop -> TabletopHome(model, data, pager, layout, actions)
+                    }
+                }
             }
             OverlayHost(model, overlay) { overlay = Overlay.None }
         }
@@ -194,8 +200,8 @@ private fun BlurEffect(model: HomeModel, layout: HomeLayout, drawer: DrawerState
 private fun CompactHome(model: HomeModel, data: GridData, pager: PagerState, drawer: DrawerState, actions: HomeActions) {
     val fade = Modifier.graphicsLayer { alpha = 1f - drawer.progress.value }
     Column(Modifier.fillMaxSize()) {
-        Island(pager.currentPage, HOME_PAGE_COUNT, model.battery, actions.openSettings, Modifier.align(Alignment.CenterHorizontally).then(fade))
         HomePages(model, pager, actions.openPicker, Modifier.weight(1f).then(fade))
+        PagePips(pager.currentPage, HOME_PAGE_COUNT, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp).then(fade))
         Dock(pinnedApps(model), data, model.env.actions, { drawer.open(focus = true) }, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp).then(fade))
     }
     DrawerSurface(drawer) {
@@ -208,8 +214,8 @@ private fun CompactHome(model: HomeModel, data: GridData, pager: PagerState, dra
 private fun TwoPaneHome(model: HomeModel, data: GridData, pager: PagerState, layout: HomeLayout.TwoPane, actions: HomeActions) {
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(layout.splitDp.dp).fillMaxHeight()) {
-            Island(pager.currentPage, HOME_PAGE_COUNT, model.battery, actions.openSettings, Modifier.align(Alignment.CenterHorizontally))
             HomePages(model, pager, actions.openPicker, Modifier.weight(1f))
+            PagePips(pager.currentPage, HOME_PAGE_COUNT, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp))
             Dock(pinnedApps(model), data, model.env.actions, null, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp))
         }
         Box(Modifier.width(layout.gapDp.dp))
@@ -222,8 +228,8 @@ private fun TwoPaneHome(model: HomeModel, data: GridData, pager: PagerState, lay
 private fun TabletopHome(model: HomeModel, data: GridData, pager: PagerState, layout: HomeLayout.Tabletop, actions: HomeActions) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.height(layout.hingeTopDp.dp)) {
-            Island(pager.currentPage, HOME_PAGE_COUNT, model.battery, actions.openSettings, Modifier.align(Alignment.CenterHorizontally))
             HomePages(model, pager, actions.openPicker, Modifier.weight(1f))
+            PagePips(pager.currentPage, HOME_PAGE_COUNT, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp))
         }
         Column(Modifier.weight(1f).padding(12.dp)) {
             ResidentPanel(model, data, Modifier.weight(1f))
@@ -253,7 +259,7 @@ private fun OverlayHost(model: HomeModel, overlay: Overlay, onClose: () -> Unit)
 /** The empty wallpaper area: long-press for the wallpaper picker, and the drag that opens the drawer. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HomeSurface(model: HomeModel, modifier: Modifier, content: @Composable () -> Unit) {
+private fun HomeSurface(model: HomeModel, modifier: Modifier, openSettings: () -> Unit, content: @Composable () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box(
         Modifier
@@ -262,15 +268,16 @@ private fun HomeSurface(model: HomeModel, modifier: Modifier, content: @Composab
             .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {}, onLongClick = { menu = true }),
     ) {
         content()
-        if (menu) HomeMenu(model) { menu = false }
+        if (menu) HomeMenu(model, openSettings) { menu = false }
     }
 }
 
 @Composable
-private fun HomeMenu(model: HomeModel, onDismiss: () -> Unit) {
+private fun HomeMenu(model: HomeModel, openSettings: () -> Unit, onDismiss: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.radiusMenu)
     Popup(alignment = Alignment.Center, onDismissRequest = onDismiss) {
         Column(Modifier.width(220.dp).glass(Ember.palette, shape, Ember.glassAlpha(0.86f), elevation = 24.dp).padding(6.dp)) {
+            MenuItem("Ember settings") { openSettings(); onDismiss() }
             MenuItem("Wallpaper") { model.onWallpaper(); onDismiss() }
             MenuItem("System settings") { model.onSystemSettings(); onDismiss() }
         }

@@ -17,8 +17,12 @@ cover size with `wm size`, which is not the real cover display.
 
 ## What it does
 
-- **Home:** two swipeable pages under a floating pill (page pips, battery, settings).
-  Page one has the clock and cards for the month and upcoming events, now playing,
+- **Status pill:** on the home screen Ember hides the system status bar and draws its
+  own glass pill: clock, notification icons, marks for bluetooth, flight and mute,
+  signal bars, Wi-Fi and battery. Tap pulls the shade; long-press opens Ember's
+  settings. A swipe from the top edge still reveals the system bar briefly. Other
+  apps keep the stock bar.
+- **Home:** two swipeable pages with page pips above the dock. Page one has the clock and cards for the month and upcoming events, now playing,
   battery, and quick toggles. Page two hosts Android widgets.
 - **Dock:** a floating pill with the search button and up to five pinned apps. Its
   icons shrink to fit a narrow pane.
@@ -91,8 +95,10 @@ gesture navigation, and Ember does not implement the Quickstep service.
 
 ## Not done yet
 
-- **Notification shade and quick settings styling.** They belong to SystemUI and the
-  ROM's theme system, not to a launcher. The palette in `ui/theme/EmberTheme.kt` is
+- **System-wide top bar, notification shade and quick settings styling.** They belong
+  to SystemUI and the ROM's theme system, not to a launcher; the status pill is the
+  home screen's own bar. Restyling the real bar means a branch in the
+  `android_frameworks_base` fork. The palette in `ui/theme/EmberTheme.kt` is
   the starting point for a matching theme seed.
 - **Default home out of the box.** Nothing here makes Ember the default home role
   holder on a fresh install.

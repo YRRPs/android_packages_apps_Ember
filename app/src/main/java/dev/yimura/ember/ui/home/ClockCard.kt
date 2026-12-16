@@ -30,7 +30,7 @@ fun ClockCard(modifier: Modifier = Modifier) {
 
 /** The current time, refreshed on the minute so the clock never ticks mid-minute. */
 @Composable
-private fun rememberMinute(): State<LocalDateTime> = produceState(LocalDateTime.now()) {
+internal fun rememberMinute(): State<LocalDateTime> = produceState(LocalDateTime.now()) {
     while (true) {
         value = LocalDateTime.now()
         val secondsLeft = 60 - value.second
