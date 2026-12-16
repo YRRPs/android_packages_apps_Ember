@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- A slash in a rounded square: the search prompt the launcher opens with. -->
+    <path
+        android:fillColor="#DC143C"
+        android:pathData="M60,30 L68,30 L48,78 L40,78 Z" />
+</vector>

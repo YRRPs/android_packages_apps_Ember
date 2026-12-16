@@ -1,0 +1,17 @@
+//
+// SPDX-FileCopyrightText: Yim's Riced ROM Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Ember ships as a prebuilt APK. Jetpack Compose has no Soong build, so Gradle
+// builds the app (tools/stage-prebuilt.sh) and Soong only imports and re-signs
+// the result. Trebuchet stays installed: it is the Recents provider behind the
+// gesture navigation, and Ember does not replace it.
+
+android_app_import {
+    name: "Ember",
+    apk: "prebuilt/Ember.apk",
+    certificate: "platform",
+    dex_preopt: {
+        enabled: false,
+    },
+}
