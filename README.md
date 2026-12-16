@@ -81,6 +81,23 @@ warnings as errors; the "newer version available" checks are off on purpose (see
 `app/build.gradle.kts`). The dependencies are pinned to releases that build against
 compileSdk 36, the ROM's SDK.
 
+### Keeping your data across installs
+
+Android deletes an app's private data when the app is uninstalled, and an install
+signed with a different key forces an uninstall. Three things keep Ember's settings,
+favorites and pins:
+
+- **One public dev key.** Debug and sideload builds are signed with
+  `signing/ember-dev.keystore`, so a build from any checkout installs over another with
+  `adb install -r`. It is a development key, not a secret; the ROM re-signs the release APK.
+- **Update, never uninstall.** Use `adb install -r`. To remove the app but keep its data,
+  use `adb uninstall -k dev.yimura.ember`. The manifest sets `hasFragileUserData`, so the
+  system's own uninstall dialog offers to keep the data too.
+- **Backup file.** Ember settings > Backup > **export** writes settings, favorites and
+  dock pins to a JSON file you keep, and **import** restores them. That file is the only
+  copy that survives a full uninstall. Recents and widgets are not saved: a widget id
+  belongs to one install.
+
 ### Judging smoothness
 
 A debug build runs Compose unoptimised and janks on a 120 Hz screen. Install the

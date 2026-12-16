@@ -33,6 +33,7 @@ import dev.yimura.ember.apps.RecentsStore
 import dev.yimura.ember.layout.rememberHinge
 import dev.yimura.ember.search.SettingEntry
 import dev.yimura.ember.settings.SettingsStore
+import dev.yimura.ember.settings.StateBackup
 import dev.yimura.ember.system.Agenda
 import dev.yimura.ember.system.NotificationBadges
 import dev.yimura.ember.system.RefreshRate
@@ -182,6 +183,8 @@ class MainActivity : ComponentActivity() {
         val bindLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             widgets.onBindResult(it.resultCode == RESULT_OK)
         }
+        val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let(::exportState) }
+        val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::importState) }
         val calendarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { calendarGranted.value = it }
         return HomeModel(
             apps = apps,
@@ -208,6 +211,8 @@ class MainActivity : ComponentActivity() {
                 calendarGranted = calendarGranted.value,
                 requestCalendar = { calendarLauncher.launch(Manifest.permission.READ_CALENDAR) },
                 blurSupported = blurSupported,
+                exportState = { exportLauncher.launch("ember-backup.json") },
+                importState = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
             ),
             blurEnabled = current.blur && blurSupported,
             onBlur = { window.setBackgroundBlurRadius(it.toInt()) },
@@ -248,6 +253,27 @@ class MainActivity : ComponentActivity() {
         val step = widgets.begin(provider)
         if (step is AddStep.AskToBind) askToBind(step.intent)
     }
+
+    private fun exportState(uri: android.net.Uri) {
+        val text = StateBackup.encode(StateBackup.snapshot(this))
+        val written = runCatching { contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } }.isSuccess
+        toast(if (written) "Backup saved" else "Could not write the backup")
+    }
+
+    /** Reads a backup and restarts the activity, because every store reads its file once at start. */
+    private fun importState(uri: android.net.Uri) {
+        val text = runCatching { contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull()
+        val state = text?.let(StateBackup::decode)
+        if (state == null) {
+            toast("That is not an Ember backup")
+            return
+        }
+        StateBackup.restore(this, state)
+        toast("Backup restored")
+        recreate()
+    }
+
+    private fun toast(message: String) = android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
 
     private fun searchWeb(query: String) {
         val intent = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

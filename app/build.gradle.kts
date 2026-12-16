@@ -17,7 +17,22 @@ android {
         versionName = "0.1.0"
     }
 
+    // One public development key, so a build from any checkout installs over another with the
+    // user's data intact. A mismatched key forces an uninstall, and an uninstall deletes the
+    // data. It is not a secret: sideload and debug builds only, and the ROM re-signs the release APK.
+    signingConfigs {
+        create("dev") {
+            storeFile = rootProject.file("signing/ember-dev.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("dev")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -28,7 +43,7 @@ android {
         // this one. The ROM build uses the unsigned release APK and is signed by the platform key.
         create("sideload") {
             initWith(getByName("release"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("dev")
             matchingFallbacks += "release"
         }
     }
@@ -75,4 +90,6 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // Android's org.json is a stub on the JVM; this is the same API for the unit tests.
+    testImplementation(libs.json)
 }

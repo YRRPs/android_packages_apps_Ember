@@ -38,6 +38,8 @@ class SettingsModel(
     val calendarGranted: Boolean,
     val requestCalendar: () -> Unit,
     val blurSupported: Boolean,
+    val exportState: () -> Unit,
+    val importState: () -> Unit,
 )
 
 /** Ember's own settings, as a glass sheet over the home screen. */
@@ -66,6 +68,7 @@ fun SettingsScreen(model: SettingsModel, onClose: () -> Unit, modifier: Modifier
             }
             PermissionRow("Notification dots and media card", model.notificationAccess, "grant", model.openNotificationAccess)
             PermissionRow("Calendar events", model.calendarGranted, "grant", model.requestCalendar)
+            BackupRow(model)
         }
     }
 }
@@ -129,5 +132,17 @@ private fun PermissionRow(title: String, granted: Boolean, action: String, onCli
         } else {
             PageChip(action, lit = false, onClick = onClick)
         }
+    }
+}
+
+/** Export and import of settings, favorites and pins; the one thing that outlives an uninstall. */
+@Composable
+private fun BackupRow(model: SettingsModel) {
+    Setting("Backup") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PageChip("export", lit = false, onClick = model.exportState)
+            PageChip("import", lit = false, onClick = model.importState)
+        }
+        BasicText("Saves settings, favorites and dock pins to a file you keep. Uninstalling Ember deletes its data; import restores it.", style = Ember.type.caption)
     }
 }
