@@ -7,6 +7,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +25,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -28,15 +35,14 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.yimura.ember.system.BatteryState
 import dev.yimura.ember.system.SignalLevel
 import dev.yimura.ember.system.Signals
 import dev.yimura.ember.ui.theme.Ember
 import dev.yimura.ember.ui.theme.Motion
-import dev.yimura.ember.ui.theme.PillShape
 import dev.yimura.ember.ui.theme.Tokens
-import dev.yimura.ember.ui.theme.glass
 import dev.yimura.ember.ui.theme.pressable
 import java.time.format.DateTimeFormatter
 
@@ -54,20 +60,24 @@ class StatusData(
 )
 
 /**
- * The home screen's own status bar, after the shell's bar: a floating glass pill
- * with the clock on the left, notification icons next to it, and the radios and
- * battery on the right. Tap pulls the shade; long-press opens Ember's settings.
+ * The home screen's own status bar, after the shell's "full" bar: welded to the top
+ * edge, full width, in the place the system bar would sit. The clock is on the left,
+ * notification icons next to it, and the radios and battery on the right. Tap pulls
+ * the shade; long-press opens Ember's settings.
  */
 @Composable
-fun StatusPill(data: StatusData, onTap: () -> Unit, onLongPress: () -> Unit, modifier: Modifier = Modifier) {
+fun StatusBar(data: StatusData, height: Dp, onTap: () -> Unit, onLongPress: () -> Unit, modifier: Modifier = Modifier) {
     val palette = Ember.palette
     val now by rememberMinute()
     Row(
         modifier
             .fillMaxWidth()
-            .height(36.dp)
-            .glass(palette, PillShape, alpha = Ember.glassAlpha(Tokens.GLASS_ALPHA_BAR), elevation = 6.dp)
+            .height(height)
+            .shadow(4.dp, ambientColor = palette.shadow, spotColor = palette.shadow)
+            .background(palette.glassBase.copy(alpha = Ember.glassAlpha(Tokens.GLASS_ALPHA_BAR)))
+            .drawBehind { drawLine(palette.hairlineStrong, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
             .pressable(onTap, onLongPress)
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

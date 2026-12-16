@@ -61,6 +61,9 @@ fun SettingsScreen(model: SettingsModel, onClose: () -> Unit, modifier: Modifier
                 model.change { it.copy(columns = choice) }
             }
             BlurRow(model)
+            ChoiceRow("Refresh rate", listOf("max (120 Hz)" to true, "system" to false), model.settings.smooth) { choice ->
+                model.change { it.copy(smooth = choice) }
+            }
             PermissionRow("Notification dots and media card", model.notificationAccess, "grant", model.openNotificationAccess)
             PermissionRow("Calendar events", model.calendarGranted, "grant", model.requestCalendar)
         }

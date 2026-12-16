@@ -20,7 +20,16 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // The release build, signed with the debug key so it installs with adb. A debug build
+        // runs Compose with no optimisation and janks on a 120 Hz screen; judge smoothness on
+        // this one. The ROM build uses the unsigned release APK and is signed by the platform key.
+        create("sideload") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
         }
     }
 
@@ -61,6 +70,8 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.activity.compose)
     implementation(libs.window)
+    // Installs the baseline profiles Compose ships, so the first frames are not interpreted.
+    implementation(libs.profileinstaller)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)

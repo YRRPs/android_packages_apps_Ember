@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -119,17 +120,21 @@ fun Modifier.drawerSwipe(state: DrawerState, rangePx: Float, onPullDown: () -> U
 
 private const val PULL_DOWN_PX = 120f
 
-/** The drawer's surface: a scrim and a glass sheet that rises with [DrawerState.progress]. */
+/**
+ * The drawer's surface: a glass sheet that rises with [DrawerState.progress]. The progress is
+ * read only inside the graphics layers, so a drag moves the sheet without recomposing
+ * its content; only crossing the closed edge adds or removes it.
+ */
 @Composable
 fun DrawerSurface(state: DrawerState, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val p = state.progress.value
-    if (p <= 0f) return
-    Box(modifier.fillMaxSize().graphicsLayer { alpha = p }) {
+    val visible by remember { derivedStateOf { state.progress.value > 0f } }
+    if (!visible) return
+    Box(modifier.fillMaxSize().graphicsLayer { alpha = state.progress.value }) {
         Box(
             Modifier
                 .fillMaxSize()
                 .padding(10.dp)
-                .graphicsLayer { translationY = (1f - p) * size.height * RISE }
+                .graphicsLayer { translationY = (1f - state.progress.value) * size.height * RISE }
                 .glass(Ember.palette, RoundedCornerShape(Tokens.radiusWindow), Ember.glassAlpha(Tokens.GLASS_ALPHA_PANEL), elevation = 24.dp)
                 .padding(14.dp),
         ) { content() }

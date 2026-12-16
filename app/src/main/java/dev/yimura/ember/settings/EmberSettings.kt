@@ -16,6 +16,8 @@ data class EmberSettings(
     val accent: Long = Accents.choices.first(),
     /** Blur the wallpaper behind panels. Off gives opaque panels, for devices where blur is off. */
     val blur: Boolean = true,
+    /** Ask the display for its fastest refresh rate (120 Hz) while Ember is on screen. Off leaves it to the system. */
+    val smooth: Boolean = true,
     val iconStyle: IconStyle = IconStyle.Tile,
     /** Drawer columns; [AUTO_COLUMNS] fits them to the width. */
     val columns: Int = AUTO_COLUMNS,
@@ -50,6 +52,7 @@ class SettingsStore(context: Context) {
         prefs.edit()
             .putLong(ACCENT, next.accent)
             .putBoolean(BLUR, next.blur)
+            .putBoolean(SMOOTH, next.smooth)
             .putString(ICON_STYLE, next.iconStyle.name)
             .putInt(COLUMNS, next.columns)
             .apply()
@@ -61,6 +64,7 @@ class SettingsStore(context: Context) {
         return EmberSettings(
             accent = prefs.getLong(ACCENT, defaults.accent),
             blur = prefs.getBoolean(BLUR, defaults.blur),
+            smooth = prefs.getBoolean(SMOOTH, defaults.smooth),
             iconStyle = IconStyle.entries.firstOrNull { it.name == prefs.getString(ICON_STYLE, null) } ?: defaults.iconStyle,
             columns = prefs.getInt(COLUMNS, defaults.columns),
         )
@@ -70,6 +74,7 @@ class SettingsStore(context: Context) {
         const val FILE = "settings"
         const val ACCENT = "accent"
         const val BLUR = "blur"
+        const val SMOOTH = "smooth"
         const val ICON_STYLE = "iconStyle"
         const val COLUMNS = "columns"
     }

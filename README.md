@@ -17,11 +17,15 @@ cover size with `wm size`, which is not the real cover display.
 
 ## What it does
 
-- **Status pill:** on the home screen Ember hides the system status bar and draws its
-  own glass pill: clock, notification icons, marks for bluetooth, flight and mute,
-  signal bars, Wi-Fi and battery. Tap pulls the shade; long-press opens Ember's
+- **Status bar:** on the home screen Ember hides the system status bar and draws its
+  own, full width and welded to the top edge where the system bar would sit: clock,
+  notification icons, marks for bluetooth, flight and mute, signal bars, Wi-Fi and
+  battery. Tap pulls the shade; long-press opens Ember's
   settings. A swipe from the top edge still reveals the system bar briefly. Other
   apps keep the stock bar.
+- **Smoothness:** while Ember is on screen it asks the display for its fastest mode
+  (120 Hz on the OnePlus Open, both displays, re-chosen on every fold) and keeps the rate
+  up during touch. Settings > Refresh rate switches back to the system default.
 - **Home:** two swipeable pages with page pips above the dock. Page one has the clock and cards for the month and upcoming events, now playing,
   battery, and quick toggles. Page two hosts Android widgets.
 - **Dock:** a floating pill with the search button and up to five pinned apps. Its
@@ -76,6 +80,19 @@ Then pick Ember in **Settings > Apps > Default apps > Home app**. Lint runs with
 warnings as errors; the "newer version available" checks are off on purpose (see
 `app/build.gradle.kts`). The dependencies are pinned to releases that build against
 compileSdk 36, the ROM's SDK.
+
+### Judging smoothness
+
+A debug build runs Compose unoptimised and janks on a 120 Hz screen. Install the
+release-optimised build, signed with the debug key so adb accepts it:
+
+```bash
+./gradlew :app:assembleSideload
+adb install -r app/build/outputs/apk/sideload/app-sideload.apk
+```
+
+Frame stats: `adb shell dumpsys gfxinfo dev.yimura.ember reset`, use the launcher, then
+`adb shell dumpsys gfxinfo dev.yimura.ember`.
 
 ## Ship it in the ROM
 

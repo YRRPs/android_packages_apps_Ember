@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -19,6 +20,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.PagerState
@@ -26,7 +30,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +44,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.compose.ui.window.Popup
 import dev.yimura.ember.apps.AppEntry
 import dev.yimura.ember.apps.Pins
@@ -99,6 +105,7 @@ class HomeModel(
 private enum class Overlay { None, Settings, WidgetPicker, Favorites }
 
 private const val BLUR_RADIUS_PX = 70f
+private const val BLUR_STEPS = 8
 private const val RESIDENT_BLUR = 0.55f
 private const val SWIPE_RANGE = 0.7f
 private const val DRAWER_SCRIM = 0.45f
@@ -115,20 +122,21 @@ fun HomeScreen(model: HomeModel, hinge: Hinge?, modifier: Modifier = Modifier) {
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.32f), Color.Transparent, Color.Black.copy(alpha = 0.38f))))
             .drawBehind { drawRect(palette.glassBase.copy(alpha = DRAWER_SCRIM * drawer.progress.value)) }
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)),
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
     ) {
         val layout = FoldLayout.choose(maxWidth.value, hinge)
         val columns = Columns.resolve(model.settings.settings.columns, panelWidth(layout, maxWidth.value))
-        val data = gridData(model, columns)
+        val data = remember(model.apps, model.recents, model.pins, model.favorites, model.badges, model.icon, columns) { gridData(model, columns) }
         val range = with(LocalDensity.current) { maxHeight.toPx() * SWIPE_RANGE }
         BlurEffect(model, layout, drawer, overlay != Overlay.None)
         ReturnHome(model.homePresses, drawer, pager) { overlay = Overlay.None }
         BackHandler(enabled = overlay != Overlay.None) { overlay = Overlay.None }
-        BackHandler(enabled = drawer.isOpen) { drawer.close() }
+        val drawerOpen by remember { derivedStateOf { drawer.isOpen } }
+        BackHandler(enabled = drawerOpen) { drawer.close() }
         val actions = HomeActions(drawer, { overlay = Overlay.Settings }, { overlay = Overlay.WidgetPicker }, { overlay = Overlay.Favorites })
         HomeSurface(model, Modifier.drawerSwipe(drawer, range, model.onShade), actions.openSettings) {
             Column(Modifier.fillMaxSize()) {
-                StatusPill(model.status, model.onShade, actions.openSettings, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                StatusBar(model.status, statusBarHeight(), model.onShade, actions.openSettings)
                 Box(Modifier.weight(1f)) {
                     when (layout) {
                         HomeLayout.Compact -> CompactHome(model, data, pager, drawer, actions)
@@ -141,6 +149,21 @@ fun HomeScreen(model: HomeModel, hinge: Hinge?, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/**
+ * The height the system status bar would have, so Ember's bar sits exactly there. The
+ * system bar is hidden, so ask for its height ignoring visibility, and never go
+ * below the camera cutout.
+ */
+@Composable
+@OptIn(ExperimentalLayoutApi::class) // statusBarsIgnoringVisibility: the only way to read the hidden bar's height.
+private fun statusBarHeight(): Dp {
+    val density = LocalDensity.current
+    val insets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+    return maxOf(with(density) { insets.getTop(density).toDp() }, MIN_STATUS_BAR)
+}
+
+private val MIN_STATUS_BAR = 28.dp
 
 /** Pressing Home on the home screen closes whatever is open and goes back to the first page. */
 @Composable
@@ -184,18 +207,23 @@ private fun pinnedApps(model: HomeModel): List<AppEntry> {
 /**
  * Sets how much the window blurs the wallpaper: more as the drawer opens, a steady
  * amount when a panel is always on screen, and none on the bare home screen.
+ *
+ * Changing the blur radius costs the compositor a re-blur and a window transaction,
+ * so it moves in [BLUR_STEPS] steps instead of every frame, and this function reads
+ * the drawer's progress inside a derived state so the screen does not recompose on
+ * every frame of a drag.
  */
 @Composable
 private fun BlurEffect(model: HomeModel, layout: HomeLayout, drawer: DrawerState, overlayOpen: Boolean) {
     val resident = layout != HomeLayout.Compact
-    val target = when {
-        !model.blurEnabled -> 0f
-        overlayOpen -> 1f
-        resident -> RESIDENT_BLUR
-        else -> drawer.progress.value
+    val overlay = animateFloatAsState(if (overlayOpen) 1f else 0f, Motion.settle(), label = "overlayBlur")
+    val step by remember(model.blurEnabled, resident) {
+        derivedStateOf {
+            val level = maxOf(if (resident) RESIDENT_BLUR else 0f, drawer.progress.value, overlay.value)
+            if (model.blurEnabled) (level * BLUR_STEPS).roundToInt() else 0
+        }
     }
-    val level by animateFloatAsState(target, Motion.settle(), label = "blur")
-    SideEffect { model.onBlur(level * BLUR_RADIUS_PX) }
+    LaunchedEffect(step) { model.onBlur(step * BLUR_RADIUS_PX / BLUR_STEPS) }
 }
 
 @Composable

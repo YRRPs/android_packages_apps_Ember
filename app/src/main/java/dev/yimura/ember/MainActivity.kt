@@ -35,6 +35,7 @@ import dev.yimura.ember.search.SettingEntry
 import dev.yimura.ember.settings.SettingsStore
 import dev.yimura.ember.system.Agenda
 import dev.yimura.ember.system.NotificationBadges
+import dev.yimura.ember.system.RefreshRate
 import dev.yimura.ember.system.Shade
 import dev.yimura.ember.system.Toggle
 import dev.yimura.ember.system.Toggles
@@ -102,6 +103,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemStatusBar()
+        applyRefreshRate()
         notificationAccess.value = NotificationBadges.isGranted(this)
         calendarGranted.value = Agenda.isGranted(this)
     }
@@ -110,6 +112,14 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemStatusBar()
     }
+
+    /** A fold switches displays, and each display has its own modes, so choose again. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyRefreshRate()
+    }
+
+    private fun applyRefreshRate() = RefreshRate.apply(this, settings.settings.value.smooth)
 
     /** Ember draws its own status pill, so the system bar steps aside; a swipe from the top edge still reveals it briefly. */
     private fun hideSystemStatusBar() {
@@ -141,6 +151,7 @@ class MainActivity : ComponentActivity() {
         val blurSupported = windowManager.isCrossWindowBlurEnabled
         EmberTheme(accent = ComposeColor(current.accent), blurred = current.blur && blurSupported) {
             LaunchedEffect(current.iconStyle, current.accent) { restyleIcons(current) }
+            LaunchedEffect(current.smooth) { applyRefreshRate() }
             HomeScreen(buildModel(blurSupported), rememberHinge(this))
         }
     }
